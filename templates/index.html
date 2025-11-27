@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Voice Assistant</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <h2>🎙️ Voice Assistant</h2>
+                <p class="subtitle">Speak, Chat, Listen</p>
+            </div>
+
+            <!-- Controls -->
+            <div class="controls-section">
+                <h3>Voice Controls</h3>
+                
+                <!-- Record Button -->
+                <button id="recordBtn" class="control-btn record-btn">
+                    <span class="btn-icon">🎤</span>
+                    <span class="btn-text">Hold to Speak</span>
+                </button>
+
+                <!-- Status -->
+                <div id="status" class="status-display">Ready to listen</div>
+
+                <!-- Voice Mode Toggle -->
+                <div class="toggle-section">
+                    <label class="toggle-label">
+                        <input type="checkbox" id="voiceModeToggle">
+                        <span class="toggle-slider"></span>
+                        <span class="toggle-text">Voice Responses</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Settings -->
+            <div class="settings-section">
+                <h3>Settings</h3>
+                
+                <div class="setting-item">
+                    <label>Speaking Speed</label>
+                    <select id="speedSelect">
+                        <option value="0.8">Slow</option>
+                        <option value="1.0" selected>Normal</option>
+                        <option value="1.2">Fast</option>
+                    </select>
+                </div>
+
+                <button id="clearBtn" class="clear-btn">🗑️ Clear History</button>
+            </div>
+
+            <!-- Instructions -->
+            <div class="instructions-section">
+                <h3>How to Use</h3>
+                <ul>
+                    <li><strong>Hold</strong> the microphone button to speak</li>
+                    <li><strong>Release</strong> when done talking</li>
+                    <li>Enable <strong>Voice Responses</strong> for spoken replies</li>
+                    <li>Type messages in the chat box below</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Main Chat Area -->
+        <div class="main-content">
+            <!-- Header -->
+            <div class="chat-header">
+                <h1>AI Voice Assistant</h1>
+                <p class="header-subtitle">Speak naturally and get intelligent responses</p>
+            </div>
+
+            <!-- Chat Container -->
+            <div class="chat-container" id="chatContainer">
+                <div class="welcome-message">
+                    <div class="welcome-icon">🎙️</div>
+                    <h2>Welcome to AI Voice Assistant!</h2>
+                    <p>Hold the microphone button and start speaking</p>
+                    <div class="features-grid">
+                        <div class="feature-card">
+                            <div class="feature-icon">🎤</div>
+                            <div class="feature-title">Speech-to-Text</div>
+                            <div class="feature-desc">Powered by Whisper AI</div>
+                        </div>
+                        <div class="feature-card">
+                            <div class="feature-icon">🤖</div>
+                            <div class="feature-title">AI Chat</div>
+                            <div class="feature-desc">Groq Llama 3.1</div>
+                        </div>
+                        <div class="feature-card">
+                            <div class="feature-icon">🔊</div>
+                            <div class="feature-title">Text-to-Speech</div>
+                            <div class="feature-desc">Natural voice responses</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input Area -->
+            <div class="input-container">
+                <div class="input-wrapper">
+                    <textarea 
+                        id="messageInput" 
+                        placeholder="Or type your message here..."
+                        rows="1"
+                    ></textarea>
+                    <button id="sendBtn" class="send-btn">
+                        <span class="send-icon">➤</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio element for playback -->
+    <audio id="audioPlayer" style="display: none;"></audio>
+
+    <script>
+        const sessionId = Date.now().toString();
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+        let voiceMode = false;
+
+        // Elements
+        const recordBtn = document.getElementById('recordBtn');
+        const statusDiv = document.getElementById('status');
+        const voiceModeToggle = document.getElementById('voiceModeToggle');
+        const chatContainer = document.getElementById('chatContainer');
+        const messageInput = document.getElementById('messageInput');
+        const audioPlayer = document.getElementById('audioPlayer');
+
+        // Voice mode toggle
+        voiceModeToggle.addEventListener('change', function() {
+            voiceMode = this.checked;
+            showStatus(voiceMode ? '🔊 Voice responses enabled' : '🔇 Voice responses disabled');
+        });
+
+        // Recording
+        recordBtn.addEventListener('mousedown', startRecording);
+        recordBtn.addEventListener('mouseup', stopRecording);
+        recordBtn.addEventListener('touchstart', startRecording);
+        recordBtn.addEventListener('touchend', stopRecording);
+
+        async function startRecording() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+
+                mediaRecorder.ondataavailable = (event) => {
+                    audioChunks.push(event.data);
+                };
+
+                mediaRecorder.onstop = async () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+                    await processAudio(audioBlob);
+                    
+                    // Stop all tracks
+                    stream.getTracks().forEach(track => track.stop());
+                };
+
+                mediaRecorder.start();
+                isRecording = true;
+                recordBtn.classList.add('recording');
+                showStatus('🎤 Listening...');
+                
+            } catch (error) {
+                showStatus('❌ Microphone access denied', 'error');
+                console.error('Error accessing microphone:', error);
+            }
+        }
+
+        function stopRecording() {
+            if (mediaRecorder && isRecording) {
+                mediaRecorder.stop();
+                isRecording = false;
+                recordBtn.classList.remove('recording');
+                showStatus('⏳ Processing...');
+            }
+        }
+
+        async function processAudio(audioBlob) {
+            const formData = new FormData();
+            formData.append('audio', audioBlob, 'recording.wav');
+
+            try {
+                // Transcribe
+                showStatus('📝 Transcribing...');
+                const transcribeResponse = await fetch('/transcribe', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const transcribeData = await transcribeResponse.json();
+
+                if (!transcribeData.success) {
+                    showStatus('❌ Transcription failed', 'error');
+                    addMessage('Error: ' + transcribeData.error, 'error');
+                    return;
+                }
+
+                const transcript = transcribeData.text;
+                addMessage(transcript, 'user');
+
+                // Get AI response
+                showStatus('🤖 Thinking...');
+                await getAIResponse(transcript);
+
+            } catch (error) {
+                showStatus('❌ Error processing audio', 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function getAIResponse(message) {
+            try {
+                const response = await fetch('/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        message: message,
+                        session_id: sessionId
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!data.success) {
+                    showStatus('❌ AI response failed', 'error');
+                    addMessage('Error: ' + data.error, 'error');
+                    return;
+                }
+
+                const aiResponse = data.response;
+                addMessage(aiResponse, 'assistant');
+
+                // Text-to-Speech if enabled
+                if (voiceMode) {
+                    await speakText(aiResponse);
+                } else {
+                    showStatus('✅ Ready to listen');
+                }
+
+            } catch (error) {
+                showStatus('❌ Error getting response', 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        async function speakText(text) {
+            try {
+                showStatus('🔊 Speaking...');
+                
+                const response = await fetch('/synthesize', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ text: text })
+                });
+
+                const data = await response.json();
+
+                if (!data.success) {
+                    showStatus('❌ Speech synthesis failed', 'error');
+                    return;
+                }
+
+                // Play audio
+                const audioBlob = base64ToBlob(data.audio, 'audio/mp3');
+                const audioUrl = URL.createObjectURL(audioBlob);
+                
+                audioPlayer.src = audioUrl;
+                audioPlayer.playbackRate = parseFloat(document.getElementById('speedSelect').value);
+                
+                audioPlayer.onended = () => {
+                    showStatus('✅ Ready to listen');
+                    URL.revokeObjectURL(audioUrl);
+                };
+
+                await audioPlayer.play();
+
+            } catch (error) {
+                showStatus('❌ Error playing audio', 'error');
+                console.error('Error:', error);
+            }
+        }
+
+        function base64ToBlob(base64, mimeType) {
+            const byteCharacters = atob(base64);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+                byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+            return new Blob([byteArray], { type: mimeType });
+        }
+
+        // Text input
+        document.getElementById('sendBtn').addEventListener('click', sendTextMessage);
+        messageInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendTextMessage();
+            }
+        });
+
+        async function sendTextMessage() {
+            const message = messageInput.value.trim();
+            if (!message) return;
+
+            messageInput.value = '';
+            messageInput.style.height = 'auto';
+
+            addMessage(message, 'user');
+            await getAIResponse(message);
+        }
+
+        // Add message to chat
+        function addMessage(text, type) {
+            const welcomeMsg = chatContainer.querySelector('.welcome-message');
+            if (welcomeMsg) welcomeMsg.remove();
+
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${type}-message`;
+
+            const icons = {
+                'user': '👤',
+                'assistant': '🤖',
+                'error': '⚠️'
+            };
+
+            messageDiv.innerHTML = `
+                <div class="message-avatar">${icons[type] || '💬'}</div>
+                <div class="message-bubble">
+                    <div class="message-text">${formatMessage(text)}</div>
+                    <div class="message-time">${new Date().toLocaleTimeString()}</div>
+                </div>
+            `;
+
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function formatMessage(text) {
+            return text.replace(/\n/g, '<br>');
+        }
+
+        function showStatus(message, type = 'info') {
+            statusDiv.textContent = message;
+            statusDiv.className = 'status-display ' + type;
+        }
+
+        // Clear history
+        document.getElementById('clearBtn').addEventListener('click', async function() {
+            if (!confirm('Clear conversation history?')) return;
+
+            await fetch('/clear_history', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ session_id: sessionId })
+            });
+
+            chatContainer.innerHTML = `
+                <div class="welcome-message">
+                    <div class="welcome-icon">🎙️</div>
+                    <h2>Ready for a new conversation!</h2>
+                    <p>Hold the microphone button and start speaking</p>
+                </div>
+            `;
+
+            showStatus('✅ History cleared');
+        });
+
+        // Auto-resize textarea
+        messageInput.addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 150) + 'px';
+        });
+    </script>
+</body>
+</html>
